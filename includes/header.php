@@ -10,6 +10,7 @@ session_set_cookie_params([
 ]);
 session_start();
 
+require_once __DIR__ . '/app_config.php';
 require_once __DIR__ . '/nav_menu.php';
 
 $currentPage = basename($_SERVER['PHP_SELF']);
@@ -41,7 +42,7 @@ foreach ($qhGroups as $qhGroup) {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="theme-color" content="#064e3b">
-    <title><?= $qhPageTitle !== '' ? $qhH($qhPageTitle) . ' · ' : '' ?>QUIDEI Education Management System</title>
+    <title><?= $qhPageTitle !== '' ? $qhH($qhPageTitle) . ' · ' : '' ?><?= $qhH(APP_NAME) ?> Education Management System</title>
 
     <!-- Apply the saved sidebar state before paint (avoids a flash on large screens). -->
     <script>
@@ -764,10 +765,10 @@ foreach ($qhGroups as $qhGroup) {
             aria-labelledby="appSidebarLabel">
             <div class="sb-inner">
                 <div class="sb-head">
-                    <a class="sb-brand" href="dashboard.php" title="QUIDEI Dashboard">
+                    <a class="sb-brand" href="dashboard.php" title="<?= $qhH(APP_NAME) ?> Dashboard">
                         <span class="sb-logo"><i class="bi bi-mortarboard-fill" aria-hidden="true"></i></span>
                         <span class="sb-brand-text">
-                            <strong id="appSidebarLabel">QUIDEI</strong>
+                            <strong id="appSidebarLabel"><?= $qhH(APP_NAME) ?></strong>
                             <small>Education EMS</small>
                         </span>
                     </a>
@@ -853,7 +854,7 @@ foreach ($qhGroups as $qhGroup) {
                 </button>
 
                 <div class="topbar-title">
-                    <small><?= $qhH($qhPageGroup !== '' ? $qhPageGroup : 'QUIDEI') ?></small>
+                    <small><?= $qhH($qhPageGroup !== '' ? $qhPageGroup : APP_NAME) ?></small>
                     <span><?= $qhH($qhPageTitle !== '' ? $qhPageTitle : 'Workspace') ?></span>
                 </div>
 
@@ -890,7 +891,7 @@ foreach ($qhGroups as $qhGroup) {
     <div class="app-main">
         <header class="app-topbar">
             <a class="topbar-brand" href="dashboard.php">
-                <i class="bi bi-mortarboard-fill" aria-hidden="true"></i><span>QUIDEI</span>
+                <i class="bi bi-mortarboard-fill" aria-hidden="true"></i><span><?= $qhH(APP_NAME) ?></span>
             </a>
             <?php if ($currentPage !== 'login.php'): ?>
             <a class="btn btn-gradient-primary rounded-pill px-4 ms-auto" href="login.php">Login</a>

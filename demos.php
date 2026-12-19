@@ -211,6 +211,11 @@ body {
     color: white;
 }
 
+.badge-status-declined {
+    background: linear-gradient(135deg, #dc3545 0%, #b02a37 100%);
+    color: white;
+}
+
 .loading-overlay {
     display: none;
     position: fixed;

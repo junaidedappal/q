@@ -121,7 +121,7 @@ $lump_sum_total = $mentor_total + $total_teacher_payout;
 // --- CSV EXPORT --- 
 if (isset($_GET['export']) && $_GET['export'] == 'csv') { 
     if (ob_get_length()) ob_end_clean();
-    $fileName = "Quidei_Pay_Sheet_{$mentor['name']}_{$monthName}.csv";
+    $fileName = app_file_name() . "_Pay_Sheet_{$mentor['name']}_{$monthName}.csv";
     header('Content-Type: text/csv; charset=utf-8'); 
     header('Content-Disposition: attachment; filename=' . $fileName); 
     $output = fopen('php://output', 'w');
@@ -288,6 +288,7 @@ if (isset($_GET['export']) && $_GET['export'] == 'csv') {
     <?php foreach ($student_data as $student):
         $student_session_count = 0;
         $student_exam_count = 0;
+        $student_total_hours = 0;
         $student_teacher_payout = 0;
         $student_mentor_fee = 0;
         foreach ($student['activities'] as $activity) {
@@ -295,6 +296,7 @@ if (isset($_GET['export']) && $_GET['export'] == 'csv') {
                 $student_exam_count++;
             } else {
                 $student_session_count++;
+                $student_total_hours += (float) $activity['planned_hours'];
             }
             $student_teacher_payout += $activity['teacher_payout'];
             $student_mentor_fee += $activity['mentor_fee'];
@@ -312,6 +314,10 @@ if (isset($_GET['export']) && $_GET['export'] == 'csv') {
                 </div>
             </div>
             <div class="d-flex flex-wrap gap-3 gap-md-4 text-md-end">
+                <div>
+                    <div class="small text-muted">TOTAL HOURS</div>
+                    <div class="fw-bold text-nowrap"><?php echo number_format($student_total_hours, 2); ?> hrs</div>
+                </div>
                 <div>
                     <div class="small text-muted">TEACHER DISTRIBUTION</div>
                     <div class="fw-bold text-nowrap">₹<?php echo number_format($student_teacher_payout, 2); ?></div>

@@ -5,8 +5,16 @@ session_start();
 header('Content-Type: application/json');
 require 'includes/db.php';
 
-if (!isset($_SESSION['loggedin']) || $_SESSION['role'] !== 'admin') {
+if (!isset($_SESSION['loggedin']) || !in_array($_SESSION['role'] ?? '', ['admin', 'qualitycontroller'], true)) {
     echo json_encode(['status' => 'error', 'message' => 'Access Denied']);
+    exit;
+}
+
+// Quality controllers get view-only access: the list and the mentor filter, nothing that adds, edits or deletes.
+$isReadOnly = $_SESSION['role'] !== 'admin';
+if ($isReadOnly && ($_SERVER['REQUEST_METHOD'] !== 'GET'
+    || !in_array($_GET['action'] ?? '', ['', 'get_mentors'], true))) {
+    echo json_encode(['status' => 'error', 'message' => 'View-only access: this action is not allowed.']);
     exit;
 }
 
@@ -143,6 +151,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
                     <button class="btn btn-sm btn-outline-secondary btn-edit" data-id="'.$row['record_id'].'"><i class="bi bi-pencil"></i></button>
                     <button class="btn btn-sm btn-outline-danger btn-delete" data-id="'.$row['record_id'].'" data-source="student"><i class="bi bi-trash"></i></button>
                 </div>';
+                }
+                if ($isReadOnly) {
+                    $row['actions'] = '';
                 }
                 $data[] = $row;
             }

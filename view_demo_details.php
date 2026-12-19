@@ -30,6 +30,15 @@ if (!$enquiry) {
     exit;
 }
 
+$is_declined = $enquiry['status'] === 'rejected';
+$declined_by_name = '';
+if ($is_declined && !empty($enquiry['declined_by'])) {
+    $decliner_stmt = $conn->prepare("SELECT name FROM users WHERE id = ?");
+    $decliner_stmt->bind_param("i", $enquiry['declined_by']);
+    $decliner_stmt->execute();
+    $declined_by_name = $decliner_stmt->get_result()->fetch_assoc()['name'] ?? '';
+}
+
 // A small helper function to display data cleanly, showing 'N/A' if empty.
 function display_data($value, $placeholder = 'N/A') {
     echo htmlspecialchars(!empty($value) ? $value : $placeholder);
@@ -167,11 +176,29 @@ body {
                         } elseif ($enquiry['status'] === 'admission_finalized') {
                             $status_text = 'Admission Finalized';
                             $status_class = 'bg-success';
+                        } elseif ($is_declined) {
+                            $status_text = 'Declined';
+                            $status_class = 'bg-danger';
                         }
                         echo '<span id="overallStatusBadge" class="badge fs-6 rounded-pill '.$status_class.'">'.$status_text.'</span>';
                     ?>
                 </div>
             </div>
+
+            <?php if ($is_declined): ?>
+            <div class="alert alert-danger mb-4">
+                <h6 class="fw-bold mb-2"><i class="bi bi-x-octagon-fill me-2"></i>Why this enquiry was declined</h6>
+                <p class="mb-2 text-break">
+                    <?php echo nl2br(htmlspecialchars($enquiry['decline_remarks'] ?? 'No remarks provided.', ENT_QUOTES, 'UTF-8')); ?>
+                </p>
+                <small>
+                    Declined by <?php display_data($declined_by_name, 'Unknown'); ?>
+                    <?php if (!empty($enquiry['declined_at'])): ?>
+                    on <?php echo date('d M Y, h:i A', strtotime($enquiry['declined_at'])); ?>
+                    <?php endif; ?>
+                </small>
+            </div>
+            <?php endif; ?>
 
             <!-- This container will be filled dynamically by JavaScript -->
             <div id="subjectStatusContainer" class="flex-grow-1">
@@ -184,10 +211,20 @@ body {
             </div>
 
             <!-- Card Footer with Action Buttons -->
-            <?php if ($enquiry['status'] != 'admission_finalized'): ?>
+            <?php if ($is_declined): ?>
+            <div class="card-footer bg-transparent border-0 mt-auto text-center pt-4">
+                <button type="button" class="btn btn-outline-primary px-4 shadow-sm" id="reopenEnquiryBtn">
+                    <i class="bi bi-arrow-counterclockwise me-2"></i>Reopen Enquiry
+                </button>
+            </div>
+            <?php elseif ($enquiry['status'] != 'admission_finalized'): ?>
             <div class="card-footer bg-transparent border-0 mt-auto text-center pt-4">
                 <button type="button" class="btn btn-success px-4 shadow-sm" id="approveAdmissionBtn">
                     <i class="bi bi-check2-circle me-2"></i>Approve for Admission
+                </button>
+                <button type="button" class="btn btn-outline-danger px-4 shadow-sm ms-sm-2 mt-2 mt-sm-0"
+                    data-bs-toggle="modal" data-bs-target="#declineModal">
+                    <i class="bi bi-x-circle me-2"></i>Decline
                 </button>
             </div>
             <?php endif; ?>
@@ -308,6 +345,39 @@ body {
         </div>
     </div>
 </div>
+
+<!-- Decline Enquiry Modal -->
+<div class="modal fade" id="declineModal" tabindex="-1" data-bs-backdrop="static" aria-labelledby="declineModalLabel">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header bg-danger text-white">
+                <h5 class="modal-title" id="declineModalLabel"><i class="bi bi-x-circle-fill me-2"></i>Decline Enquiry</h5>
+            </div>
+            <form id="declineForm">
+                <div class="modal-body">
+                    <input type="hidden" name="action" value="decline_enquiry">
+                    <input type="hidden" name="enquiry_id" value="<?php echo $enquiry_id; ?>">
+
+                    <p class="mb-3">You are about to mark <strong><?php display_data($enquiry['student_name']); ?></strong>
+                        as <strong>Declined</strong>. You can reopen it later.</p>
+
+                    <div class="mb-3">
+                        <label class="form-label fw-bold" for="decline_remarks">Why was it declined? *</label>
+                        <textarea class="form-control" name="decline_remarks" id="decline_remarks" rows="4"
+                            maxlength="1000" placeholder="e.g. Fee too high, joined another academy, not reachable"
+                            required></textarea>
+                        <div class="form-text">The sales team can also see these remarks.</div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-danger">Decline Enquiry</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
 <!-- Update Outcome Modal -->
 <div class="modal fade" id="outcomeModal" tabindex="-1" data-bs-backdrop="static">
     <div class="modal-dialog">
@@ -350,6 +420,8 @@ $(document).ready(function() {
     // Make the enquiry ID from PHP available to JavaScript
     const enquiry_id = <?php echo $enquiry_id; ?>;
     const enquiryStatus = '<?php echo $enquiry['status']; ?>';
+    // Finalized and declined enquiries are view-only
+    const isLocked = ['admission_finalized', 'rejected'].includes(enquiryStatus);
     // Initial load of the dynamic management section when the page is ready
     loadSubjectDetails(enquiry_id);
 
@@ -393,8 +465,8 @@ $(document).ready(function() {
                                         <strong>Attempt ${index + 1}:</strong> <span class="badge ${outcomeBadge}">${demo.outcome}</span>
                                         <small class="d-block text-muted">Teacher: ${demo.teacher_name} | Feedback: ${demo.feedback || 'N/A'}</small>
                                     </div>`;
-                                // === FIX #4: ONLY SHOW ACTION BUTTONS IF NOT FINALIZED ===
-                                if (enquiryStatus !== 'admission_finalized') {
+                                // === FIX #4: ONLY SHOW ACTION BUTTONS IF NOT FINALIZED OR DECLINED ===
+                                if (!isLocked) {
                                     subjectHtml += `<div class="d-flex gap-2 mt-2 mt-md-0">
                                         <button class="btn btn-sm btn-info text-white btn-update-outcome" data-demo-id="${demo.id}" title="Update Outcome"><i class="bi bi-check-all me-1"></i> Outcome</button>
                                         <button class="btn btn-sm btn-dark btn-edit-demo" data-demo-id="${demo.id}" data-subject-id="${sub.id}" title="Edit Schedule"><i class="bi bi-pencil-square me-1"></i> Edit</button>
@@ -405,8 +477,8 @@ $(document).ready(function() {
                             });
                             subjectHtml += `</ul>`;
                         }
-                        // === FIX #4 (cont.): ONLY SHOW 'SCHEDULE' BUTTON IF NOT FINALIZED ===
-                        if (enquiryStatus !== 'admission_finalized') {
+                        // === FIX #4 (cont.): ONLY SHOW 'SCHEDULE' BUTTON IF NOT FINALIZED OR DECLINED ===
+                        if (!isLocked) {
                             subjectHtml +=
                                 `<button class="btn btn-sm btn-outline-primary btn-schedule-subject" data-subject-id="${sub.id}" data-subject-name="${sub.name}"><i class="bi bi-plus-circle me-1"></i>Schedule New Attempt</button>`;
                         }
@@ -545,7 +617,7 @@ $(document).ready(function() {
     });
 
     // Universal form submission handler for all modals on this page
-    $('.modal form').on('submit', function(e) {
+    $('.modal form').not('#declineForm').on('submit', function(e) {
         e.preventDefault();
         var form = $(this);
         $.post('demo_action.php', form.serialize(), function(response) {
@@ -563,6 +635,52 @@ $(document).ready(function() {
                 Swal.fire('Error!', response.message, 'error');
             }
         }, 'json');
+    });
+
+    // Decline / reopen: reload afterwards so the status, remarks and buttons all match
+    function postStatusChange(data, title, button) {
+        button.prop('disabled', true);
+        $.post('demo_action.php', data, function(response) {
+            if (response.status === 'success') {
+                $('#declineModal').modal('hide');
+                Swal.fire({
+                    icon: 'success',
+                    title: title,
+                    text: response.message,
+                    timer: 1500,
+                    showConfirmButton: false
+                }).then(() => location.reload());
+            } else {
+                button.prop('disabled', false);
+                Swal.fire('Error!', response.message, 'error');
+            }
+        }, 'json').fail(function() {
+            button.prop('disabled', false);
+            Swal.fire('Error!', 'Could not save. Please try again.', 'error');
+        });
+    }
+
+    $('#declineForm').on('submit', function(e) {
+        e.preventDefault();
+        postStatusChange($(this).serialize(), 'Declined', $(this).find('[type="submit"]'));
+    });
+
+    $('#reopenEnquiryBtn').on('click', function() {
+        const button = $(this);
+        Swal.fire({
+            title: 'Reopen this enquiry?',
+            text: 'Demos can be scheduled and the admission approved again.',
+            icon: 'question',
+            showCancelButton: true,
+            confirmButtonText: 'Yes, reopen'
+        }).then((result) => {
+            if (result.isConfirmed) {
+                postStatusChange({
+                    action: 'reopen_enquiry',
+                    enquiry_id: enquiry_id
+                }, 'Reopened', button);
+            }
+        });
     });
 
     $('#approveAdmissionBtn').on('click', function() {

@@ -1406,9 +1406,11 @@ $(document).ready(function() {
                     order.push(subject);
                 }
                 const g = map[subject];
-                // WhatsApp text shows the teacher's reg. code only (never the name)
+                // WhatsApp text shows the teacher's name; the reg. code is used only when there is no name
+                const teacherName = String(sess.teacher_name || '').trim();
                 const teacherCode = String(sess.teacher_reg_code || '').trim();
-                if (teacherCode && !g.teachers.includes(teacherCode)) g.teachers.push(teacherCode);
+                const teacherLabel = teacherName || teacherCode;
+                if (teacherLabel && !g.teachers.includes(teacherLabel)) g.teachers.push(teacherLabel);
                 const d = waParseDate(sess.date);
                 if (d) {
                     const day = WA_DAYS[d.getDay()];
@@ -1436,7 +1438,7 @@ $(document).ready(function() {
             durations.map(h => `${h} ${parseFloat(h) === 1 ? 'Hr' : 'Hrs'}`).join(' / ') : '-';
 
         const lines = [];
-        lines.push('*QUIDEI* - Individual Tuition Class', '', sch.displayTitle, '', '', '');
+        lines.push('*' + <?php echo json_encode(APP_NAME, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?> + '* - Individual Tuition Classes', '', sch.displayTitle, '', '', '');
         lines.push(`📝 Student Name: *${String(studentName).toUpperCase()}*`, '');
         lines.push(`📚 Class: ${studentClass}`);
         lines.push(`⏳ Total Scheduled Hours: ${waNum(total)}`);

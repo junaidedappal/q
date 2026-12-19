@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/app_config.php';
 $currentPage = basename($_SERVER['PHP_SELF']);
 $quideiShell = $quideiShell ?? false;
 ?>
@@ -9,7 +10,7 @@ $quideiShell = $quideiShell ?? false;
                 <div class="app-footer-inner">
                     <div class="app-footer-brand">
                         <i class="bi bi-mortarboard-fill" aria-hidden="true"></i>
-                        <span>QUIDEI EMS</span>
+                        <span><?php echo htmlspecialchars(APP_NAME, ENT_QUOTES, 'UTF-8'); ?> EMS</span>
                         <span class="app-footer-sep" aria-hidden="true">·</span>
                         <span class="app-footer-muted">© <?php echo date('Y'); ?>
                             <a href="https://infonile.in" target="_blank" rel="noopener">INFONILE</a></span>

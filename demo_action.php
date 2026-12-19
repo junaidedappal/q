@@ -10,6 +10,15 @@ if (!isset($_SESSION['loggedin']) || !in_array($_SESSION['role'], ['admin', 'dem
     exit;
 }
 
+// True when the enquiry was declined; it must be reopened before any new demo or approval.
+function is_enquiry_declined(mysqli $conn, int $enquiry_id): bool
+{
+    $stmt = $conn->prepare("SELECT 1 FROM enquiries WHERE id = ? AND status = 'rejected'");
+    $stmt->bind_param('i', $enquiry_id);
+    $stmt->execute();
+    return $stmt->get_result()->num_rows > 0;
+}
+
 // --- HANDLE GET REQUESTS ---
 if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     $action = $_GET['action'] ?? '';
@@ -86,7 +95,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
                          FROM enquiries e
                          LEFT JOIN users u ON e.assigned_coordinator_id = u.id";
             
-            $where_clauses = ["e.status != 'rejected'"];
+            $where_clauses = ['1 = 1'];
             $params = [];
             $types = '';
 
@@ -151,6 +160,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
                     $status_text = 'Confirmed'; $status_class = 'badge-status-confirmed';
                 } else if ($row['status'] === 'admission_finalized') {
                     $status_text = 'Finalized'; $status_class = 'badge-status-finalized';
+                } else if ($row['status'] === 'rejected') {
+                    $status_text = 'Declined'; $status_class = 'badge-status-declined';
                 }
                 $row['status_badge'] = '<span class="badge-modern ' . $status_class . '">' . $status_text . '</span>';
                 
@@ -166,7 +177,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
                                 <a href="view_demo_details.php?id=' . $row['id'] . '" class="btn btn-sm btn-gradient-info" title="View Full Details">
                                     <i class="bi bi-eye-fill"></i> View
                                 </a>';
-                if (in_array($_SESSION['role'], ['admin', 'demoAdmin']) && $row['status'] !== 'admission_finalized') {
+                if (in_array($_SESSION['role'], ['admin', 'demoAdmin']) && !in_array($row['status'], ['admission_finalized', 'rejected'], true)) {
                     $actions .= '<button class="btn btn-sm btn-gradient-success btn-assign-coordinator" data-id="' . $row['id'] . '" data-coordinator-id="' . $row['assigned_coordinator_id'] . '" title="Assign Coordinator">
                                     <i class="bi bi-person-check-fill"></i> Assign
                                  </button>';
@@ -210,6 +221,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             break;
 
         case 'schedule_demo':
+            if (is_enquiry_declined($conn, intval($_POST['enquiry_id'] ?? 0))) {
+                echo json_encode(['status' => 'error', 'message' => 'This enquiry is declined. Reopen it before scheduling a demo.']);
+                exit;
+            }
             $conn->begin_transaction();
             try {
                 $stmt1 = $conn->prepare("INSERT INTO demo_assignments (enquiry_id, subject_id, teacher_id, zoom_link, scheduled_at, duration_minutes, outcome, demo_payment_fee) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)");
@@ -277,6 +292,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                      exit;
                 }
     
+                if (is_enquiry_declined($conn, intval($_POST['enquiry_id'] ?? 0))) {
+                     echo json_encode(['status' => 'error', 'message' => 'This enquiry is declined. Reopen it before approving.']);
+                     exit;
+                }
+
                 // Update status AND the selected_plan column
                 $stmt = $conn->prepare("UPDATE enquiries SET status = 'admission_confirmed', selected_plan = ? WHERE id = ?");
                 $stmt->bind_param('si', $selected_plan, $_POST['enquiry_id']);
@@ -287,6 +307,56 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     echo json_encode(['status' => 'error', 'message' => 'Failed to approve.']);
                 }
                 break;
+
+        case 'decline_enquiry':
+            $enquiry_id = intval($_POST['enquiry_id'] ?? 0);
+            $decline_remarks = trim(str_replace("\r\n", "\n", (string) ($_POST['decline_remarks'] ?? '')));
+
+            if ($decline_remarks === '') {
+                echo json_encode(['status' => 'error', 'message' => 'Please enter why this enquiry was declined.']);
+                exit;
+            }
+            if (mb_strlen($decline_remarks, 'UTF-8') > 1000) {
+                echo json_encode(['status' => 'error', 'message' => 'Remarks can be up to 1000 characters.']);
+                exit;
+            }
+
+            try {
+                $declined_by = (int) $_SESSION['id'];
+                $stmt = $conn->prepare("UPDATE enquiries SET status = 'rejected', decline_remarks = ?, declined_by = ?, declined_at = NOW() WHERE id = ? AND status NOT IN ('admission_finalized', 'rejected')");
+                $stmt->bind_param('sii', $decline_remarks, $declined_by, $enquiry_id);
+                $stmt->execute();
+
+                if ($stmt->affected_rows > 0) {
+                    echo json_encode(['status' => 'success', 'message' => 'Enquiry declined and remarks saved.']);
+                } else {
+                    echo json_encode(['status' => 'error', 'message' => 'This enquiry is already declined or finalized. Please refresh the page.']);
+                }
+            } catch (Exception $e) {
+                error_log('Decline enquiry failed: ' . $e->getMessage());
+                echo json_encode(['status' => 'error', 'message' => 'Failed to decline the enquiry.']);
+            }
+            break;
+
+        case 'reopen_enquiry':
+            $enquiry_id = intval($_POST['enquiry_id'] ?? 0);
+
+            try {
+                // Goes back to In Progress when demos exist, otherwise to New.
+                $stmt = $conn->prepare("UPDATE enquiries SET status = IF(EXISTS(SELECT 1 FROM demo_assignments WHERE enquiry_id = ?), 'demo_in_progress', 'new') WHERE id = ? AND status = 'rejected'");
+                $stmt->bind_param('ii', $enquiry_id, $enquiry_id);
+                $stmt->execute();
+
+                if ($stmt->affected_rows > 0) {
+                    echo json_encode(['status' => 'success', 'message' => 'Enquiry reopened.']);
+                } else {
+                    echo json_encode(['status' => 'error', 'message' => 'This enquiry is not declined. Please refresh the page.']);
+                }
+            } catch (Exception $e) {
+                error_log('Reopen enquiry failed: ' . $e->getMessage());
+                echo json_encode(['status' => 'error', 'message' => 'Failed to reopen the enquiry.']);
+            }
+            break;
 
         // case 'approve_for_admission':
         //     $stmt = $conn->prepare("UPDATE enquiries SET status = 'admission_confirmed' WHERE id = ?");

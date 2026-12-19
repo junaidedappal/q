@@ -444,7 +444,7 @@ if ($hasYearSelection && ($_GET['download'] ?? '') === '1') {
     }
 
     header('Content-Type: text/csv; charset=utf-8');
-    header('Content-Disposition: attachment; filename="Quidei_Master_View_' . $downloadYear . '.csv"');
+    header('Content-Disposition: attachment; filename="' . app_file_name() . '_Master_View_' . $downloadYear . '.csv"');
     header('Cache-Control: no-store, no-cache, must-revalidate');
     if (fpassthru($output) === false) {
         error_log('Master view export failed while sending the CSV response.');
@@ -469,6 +469,82 @@ $filterParams = array_filter([
     'teams' => $checklistFilters['checklist_teams'],
 ], static fn($v) => $v !== '');
 $downloadUrl = 'master_view.php?' . http_build_query($filterParams + ['download' => '1']);
+
+// PDF export data (built in the browser with pdfMake from the same filtered rows as the table and CSV).
+$pdfData = null;
+if ($hasYearSelection && $students) {
+    $yearLabel = $allYears ? 'All years' : $year . '–' . ($year + 1);
+    $pdfFilters = ['Academic year: ' . $yearLabel];
+    if ($scheduleFilter !== 'all') {
+        $pdfFilters[] = 'Schedule: ' . ($scheduleFilter === 'new_needed' ? 'New schedule needed' : 'New admission');
+    }
+    if ($monthFilter !== '') {
+        $pdfFilters[] = 'Month: ' . ($monthOptions[$monthFilter] ?? $monthFilter);
+    }
+    if ($supervisorId) {
+        foreach ($supervisors as $supervisor) {
+            if ((int) $supervisor['id'] === $supervisorId) {
+                $pdfFilters[] = 'Supervisor: ' . $supervisor['name'];
+            }
+        }
+    }
+    if ($mentorUnassigned) {
+        $pdfFilters[] = 'Mentor: Not Assigned';
+    } elseif ($mentorId) {
+        foreach ($mentors as $mentor) {
+            if ((int) $mentor['id'] === $mentorId) {
+                $pdfFilters[] = 'Mentor: ' . $mentor['name'];
+            }
+        }
+    }
+    $pdfAdvanced = [
+        'Grade' => $gradeFilter !== '' ? $gradeFilter : '',
+        'Active Status' => $studentStatusOptions[$studentStatusFilter] ?? '',
+        'Fee Status' => $feeOptions[$feeFilter] ?? '',
+        'Exam Status' => $examOptions[$examFilter] ?? '',
+        'Hours Progress' => $progressOptions[$progressFilter] ?? '',
+        'Material' => $checklistOptions[$checklistFilters['checklist_material']] ?? '',
+        'WA Group' => $checklistOptions[$checklistFilters['checklist_group']] ?? '',
+        'MS Teams' => $checklistOptions[$checklistFilters['checklist_teams']] ?? '',
+    ];
+    foreach ($pdfAdvanced as $label => $value) {
+        if ($value !== '') {
+            $pdfFilters[] = $label . ': ' . $value;
+        }
+    }
+
+    $pdfRows = [];
+    foreach (mv_rows($students) as [$first, $cells]) {
+        $out = [];
+        foreach ($cells as $idx => $v) {
+            $out[] = (in_array($idx, $numericCols, true) && $v !== '' && $v !== null)
+                ? number_format((float) $v, is_int($v) ? 0 : 2)
+                : (string) ($v ?? '');
+        }
+        $pdfRows[] = ['first' => $first, 'neg' => $cells[23] !== '' && $cells[23] < 0, 'cells' => $out];
+    }
+    $pdfTotals = array_fill(0, count($headers), '');
+    $pdfTotals[0] = 'TOTAL';
+    foreach ([7 => 'completed', 8 => 'paid', 18 => 'total_hours', 19 => 'fee', 20 => 'salary', 21 => 'mentor', 22 => 'payout', 23 => 'balance'] as $idx => $key) {
+        $pdfTotals[$idx] = number_format($totals[$key], 2);
+    }
+
+    $pdfData = [
+        'title' => APP_NAME . ' Master View — ' . $yearLabel,
+        'filters' => implode('   |   ', $pdfFilters),
+        'summary' => 'Students: ' . count($students)
+            . '   |   Total fee: Rs. ' . number_format($totals['fee'], 2)
+            . '   |   Teacher + mentor payout: Rs. ' . number_format($totals['salary'] + $totals['mentor'], 2)
+            . '   |   Balance: Rs. ' . number_format($totals['balance'], 2),
+        'generated' => 'Generated ' . date('d M Y, h:i A'),
+        'filename' => app_file_name() . '_Master_View_' . ($allYears ? 'All_Years' : (string) $year) . '.pdf',
+        // The bundled PDF font has no rupee sign, so headers use "Rs."; spaces become line breaks to keep columns narrow.
+        'headers' => array_map(static fn($h) => str_replace([' (₹)', ' '], ["\n(Rs.)", "\n"], $h), $headers),
+        'numericCols' => $numericCols,
+        'rows' => $pdfRows,
+        'totals' => $pdfTotals,
+    ];
+}
 $clearAdvancedUrl = 'master_view.php?' . http_build_query(array_intersect_key(
     $filterParams,
     array_flip(['year', 'schedule_filter', 'month', 'supervisor_id', 'mentor_id'])
@@ -721,6 +797,13 @@ ob_end_flush();
             </a>
             <?php endif; ?>
         </div>
+        <?php if ($pdfData !== null): ?>
+        <div class="col-12 col-sm-6 col-md-auto">
+            <button type="button" id="mv-pdf-download" class="btn btn-danger fw-semibold w-100">
+                <i class="bi bi-file-earmark-pdf me-2" aria-hidden="true"></i>Download PDF
+            </button>
+        </div>
+        <?php endif; ?>
     </form>
 
     <!-- ADVANCED FILTER POPUP MODAL (same options as Admissions) -->
@@ -896,4 +979,91 @@ document.getElementById('mv-adv-clear')?.addEventListener('click', () => {
 })();
 </script>
 
+<?php if ($pdfData !== null): ?>
+<script type="application/json" id="mv-pdf-data"><?= json_encode($pdfData, JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE) ?></script>
+<?php endif; ?>
+
 <?php include 'includes/footer.php'; ?>
+
+<script>
+document.getElementById('mv-pdf-download')?.addEventListener('click', () => {
+    const dataEl = document.getElementById('mv-pdf-data');
+    if (!window.pdfMake || !dataEl) {
+        alert('The PDF tool is still loading. Please try again in a moment.');
+        return;
+    }
+    const data = JSON.parse(dataEl.textContent);
+    const numeric = new Set(data.numericCols);
+    const wideCols = new Set([1, 4, 5, 10, 12]); // name, mentor, supervisor, syllabus, language
+
+    const cell = (text, idx, extra) => Object.assign({
+        text: text,
+        alignment: numeric.has(idx) ? 'right' : 'left'
+    }, extra || {});
+
+    const body = [data.headers.map((h, i) => cell(h, i, { style: 'th' }))];
+    data.rows.forEach(row => {
+        body.push(row.cells.map((text, i) => {
+            const extra = {};
+            if (row.first) {
+                extra.fillColor = '#f0fdf4';
+            }
+            if (i === 1 && row.first) {
+                extra.bold = true;
+            }
+            if (i === 23 && text !== '') {
+                extra.color = row.neg ? '#dc2626' : '#059669';
+                extra.bold = true;
+            }
+            return cell(text, i, extra);
+        }));
+    });
+    body.push(data.totals.map((text, i) => cell(text, i, { style: 'tf' })));
+
+    pdfMake.createPdf({
+        pageSize: 'A3',
+        pageOrientation: 'landscape',
+        pageMargins: [20, 40, 20, 30],
+        header: () => ({
+            margin: [20, 15, 20, 0],
+            columns: [
+                { text: data.title, bold: true, fontSize: 12, color: '#064e3b' },
+                { text: data.generated, alignment: 'right', fontSize: 7, color: '#64748b' }
+            ]
+        }),
+        footer: (currentPage, pageCount) => ({
+            text: 'Page ' + currentPage + ' of ' + pageCount,
+            alignment: 'center',
+            fontSize: 7,
+            color: '#64748b',
+            margin: [0, 10, 0, 0]
+        }),
+        content: [
+            { text: data.filters, fontSize: 8, color: '#334155', margin: [0, 0, 0, 3] },
+            { text: data.summary, fontSize: 8, bold: true, color: '#0f172a', margin: [0, 0, 0, 8] },
+            {
+                table: {
+                    headerRows: 1,
+                    dontBreakRows: true,
+                    widths: data.headers.map((h, i) => wideCols.has(i) ? '*' : 'auto'),
+                    body: body
+                },
+                layout: {
+                    hLineWidth: () => 0.3,
+                    vLineWidth: () => 0,
+                    hLineColor: () => '#e2e8f0',
+                    paddingLeft: () => 3,
+                    paddingRight: () => 3,
+                    paddingTop: () => 2,
+                    paddingBottom: () => 2
+                }
+            }
+        ],
+        defaultStyle: { fontSize: 6 },
+        styles: {
+            th: { bold: true, color: '#ffffff', fillColor: '#064e3b', fontSize: 6 },
+            tf: { bold: true, color: '#ffffff', fillColor: '#064e3b' }
+        }
+    }).download(data.filename);
+});
+</script>

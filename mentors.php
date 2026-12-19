@@ -11,11 +11,21 @@ $conn->query("INSERT INTO mentors (user_id, rate_per_session, rate_per_exam)
               SELECT id, 15.00, 30.00 FROM users 
               WHERE role = 'mentor' AND id NOT IN (SELECT user_id FROM mentors)");
 
-$sql = "SELECT m.*, u.name, u.phone, u.status, sup.name as supervisor_name 
-        FROM mentors m 
-        JOIN users u ON m.user_id = u.id 
+$sql = "SELECT m.*, u.name, u.phone, u.status, sup.name as supervisor_name,
+               COALESCE(sc.total_students, 0) AS total_students,
+               COALESCE(sc.active_students, 0) AS active_students
+        FROM mentors m
+        JOIN users u ON m.user_id = u.id
         LEFT JOIN users sup ON m.supervisor_id = sup.id
-        ORDER BY u.name ASC";
+        LEFT JOIN (
+            SELECT mentor_id,
+                   COUNT(*) AS total_students,
+                   SUM(status = 'active') AS active_students
+            FROM students
+            WHERE mentor_id IS NOT NULL AND COALESCE(status, '') <> 'enquiry'
+            GROUP BY mentor_id
+        ) sc ON sc.mentor_id = m.id
+        ORDER BY active_students DESC, total_students DESC, u.name ASC";
 $result = $conn->query($sql);
 ?>
 
@@ -86,6 +96,43 @@ $result = $conn->query($sql);
     color: white;
     border: none;
 }
+
+.mentor-table-card {
+    border-radius: 20px;
+}
+
+#mentorTable thead th {
+    font-size: 0.7rem;
+    font-weight: 800;
+    color: #64748b;
+    text-transform: uppercase;
+    letter-spacing: .03em;
+    white-space: nowrap;
+}
+
+.count-pill {
+    display: inline-block;
+    min-width: 2.5rem;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-weight: 800;
+    text-align: center;
+}
+
+.count-total {
+    background: #f1f5f9;
+    color: #0f172a;
+}
+
+.count-active {
+    background: #d1fae5;
+    color: #065f46;
+}
+
+.count-zero {
+    background: #f8fafc;
+    color: #94a3b8;
+}
 </style>
 
 <div class="container pb-5">
@@ -102,57 +149,73 @@ $result = $conn->query($sql);
         </div>
     </div>
 
-    <div class="row g-4" id="mentorGrid">
-        <?php while($row = $result->fetch_assoc()): ?>
-        <div class="col-12 col-md-6 col-lg-4 mentor-item"
-            data-search="<?php echo strtolower($row['name'].' '.$row['phone']); ?>">
-            <div class="card mentor-card shadow-sm border-0">
-                <div class="card-body p-4">
-                    <div class="d-flex justify-content-between mb-3">
-                        <div class="d-flex align-items-center">
-                            <div class="user-avatar me-3" style="width:40px; height:40px;">
-                                <?php echo strtoupper(substr($row['name'], 0, 1)); ?></div>
-                            <div>
-                                <h6 class="fw-bold mb-0"><?php echo $row['name']; ?></h6>
-                                <small class="text-muted"><?php echo $row['phone']; ?></small>
+    <div class="card mentor-table-card shadow-sm border-0">
+        <div class="card-body p-3">
+            <table id="mentorTable" class="table table-hover align-middle mb-0 dt-responsive nowrap" style="width:100%">
+                <thead>
+                    <tr>
+                        <th>Mentor</th>
+                        <th class="text-center">Active Students</th>
+                        <th class="text-center">Total Students</th>
+                        <th>Supervisor</th>
+                        <th class="text-center">Status</th>
+                        <th class="text-end">Session Rate</th>
+                        <th class="text-end">Exam Rate</th>
+                        <th class="text-end">Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <?php while($row = $result->fetch_assoc()):
+                        $mName = htmlspecialchars((string) $row['name'], ENT_QUOTES, 'UTF-8');
+                        $mPhone = htmlspecialchars((string) $row['phone'], ENT_QUOTES, 'UTF-8');
+                        $activeCount = (int) $row['active_students'];
+                        $totalCount = (int) $row['total_students'];
+                    ?>
+                    <tr>
+                        <td>
+                            <div class="d-flex align-items-center">
+                                <div class="user-avatar me-3" style="width:36px; height:36px;">
+                                    <?php echo htmlspecialchars(strtoupper(substr((string) $row['name'], 0, 1)), ENT_QUOTES, 'UTF-8'); ?>
+                                </div>
+                                <div>
+                                    <div class="fw-bold"><?php echo $mName; ?></div>
+                                    <small class="text-muted"><?php echo $mPhone; ?></small>
+                                </div>
                             </div>
-                        </div>
-                        <span
-                            class="badge <?php echo $row['status'] == 'active' ? 'bg-success' : 'bg-danger'; ?> rounded-pill"
-                            style="font-size:0.5rem; height:fit-content;">
-                            <?php echo strtoupper($row['status']); ?>
-                        </span>
-                    </div>
-
-                    <div class="mb-3">
-                        <label class="small text-muted fw-bold text-uppercase" style="font-size: 0.6rem;">Managed
-                            By:</label><br>
-                        <?php if($row['supervisor_name']): ?>
-                        <span class="supervisor-tag"><i
-                                class="bi bi-person-badge me-1"></i><?php echo $row['supervisor_name']; ?></span>
-                        <?php else: ?>
-                        <span class="text-muted small italic">Not assigned</span>
-                        <?php endif; ?>
-                    </div>
-
-                    <div class="rate-container mb-3 text-center">
-                        <div class="rate-item border-end">
-                            <label>Session</label>
-                            <span>₹<?php echo number_format($row['rate_per_session'], 2); ?></span>
-                        </div>
-                        <div class="rate-item">
-                            <label>Exam</label>
-                            <span>₹<?php echo number_format($row['rate_per_exam'], 2); ?></span>
-                        </div>
-                    </div>
-
-                    <button class="btn btn-update-sm w-100 edit-mentor-btn" data-id="<?php echo $row['id']; ?>">
-                        Configure Mentor
-                    </button>
-                </div>
-            </div>
+                        </td>
+                        <td class="text-center" data-order="<?php echo $activeCount; ?>">
+                            <span class="count-pill <?php echo $activeCount > 0 ? 'count-active' : 'count-zero'; ?>"><?php echo $activeCount; ?></span>
+                        </td>
+                        <td class="text-center" data-order="<?php echo $totalCount; ?>">
+                            <span class="count-pill <?php echo $totalCount > 0 ? 'count-total' : 'count-zero'; ?>"><?php echo $totalCount; ?></span>
+                        </td>
+                        <td>
+                            <?php if($row['supervisor_name']): ?>
+                            <span class="supervisor-tag"><i
+                                    class="bi bi-person-badge me-1"></i><?php echo htmlspecialchars((string) $row['supervisor_name'], ENT_QUOTES, 'UTF-8'); ?></span>
+                            <?php else: ?>
+                            <span class="text-muted small fst-italic">Not assigned</span>
+                            <?php endif; ?>
+                        </td>
+                        <td class="text-center">
+                            <span class="badge <?php echo $row['status'] == 'active' ? 'bg-success' : 'bg-danger'; ?> rounded-pill">
+                                <?php echo htmlspecialchars(strtoupper((string) $row['status']), ENT_QUOTES, 'UTF-8'); ?>
+                            </span>
+                        </td>
+                        <td class="text-end fw-semibold" data-order="<?php echo (float) $row['rate_per_session']; ?>">
+                            ₹<?php echo number_format($row['rate_per_session'], 2); ?></td>
+                        <td class="text-end fw-semibold" data-order="<?php echo (float) $row['rate_per_exam']; ?>">
+                            ₹<?php echo number_format($row['rate_per_exam'], 2); ?></td>
+                        <td class="text-end">
+                            <button class="btn btn-update-sm edit-mentor-btn" data-id="<?php echo (int) $row['id']; ?>">
+                                Configure
+                            </button>
+                        </td>
+                    </tr>
+                    <?php endwhile; ?>
+                </tbody>
+            </table>
         </div>
-        <?php endwhile; ?>
     </div>
 </div>
 
@@ -203,16 +266,39 @@ $result = $conn->query($sql);
 $(document).ready(function() {
     const mModal = new bootstrap.Modal(document.getElementById('mentorModal'));
 
-    // Search logic
-    $("#mentorSearch").on("keyup", function() {
-        let value = $(this).val().toLowerCase();
-        $(".mentor-item").filter(function() {
-            $(this).toggle($(this).data("search").indexOf(value) > -1)
-        });
+    // Mentor table: sorted by active students, then total students (click any header to re-sort)
+    const mentorTable = $('#mentorTable').DataTable({
+        responsive: true,
+        order: [
+            [1, 'desc'],
+            [2, 'desc']
+        ],
+        columnDefs: [{
+                targets: [0, 1, 2, 7],
+                responsivePriority: 1
+            },
+            {
+                targets: 7,
+                orderable: false,
+                searchable: false
+            }
+        ],
+        pageLength: 25,
+        dom: 'rt<"d-flex flex-wrap justify-content-between align-items-center mt-3 gap-2"ip>',
+        language: {
+            emptyTable: 'No mentors found',
+            zeroRecords: 'No mentors match your search'
+        }
     });
 
-    // Open Modal
-    $('.edit-mentor-btn').on('click', function() {
+    // Search logic (name or phone)
+    $("#mentorSearch").on("input", function() {
+        mentorTable.column(0).search($(this).val()).draw();
+    });
+
+    // Open Modal (delegated so it works on every page and in responsive child rows)
+    $('#mentorTable').on('click', '.edit-mentor-btn', function(e) {
+        e.stopPropagation();
         const id = $(this).data('id');
         const btn = $(this);
         btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm"></span>');
@@ -235,7 +321,7 @@ $(document).ready(function() {
                     $('#m_rate_s').val(res.data.rate_per_session);
                     $('#m_rate_e').val(res.data.rate_per_exam);
                     $('#m_supervisor').val(res.data.supervisor_id);
-                    btn.prop('disabled', false).html('Configure Mentor');
+                    btn.prop('disabled', false).html('Configure');
                     mModal.show();
                 }
             }, 'json');

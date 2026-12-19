@@ -29,7 +29,7 @@ if (!function_exists('quidei_nav_groups')) {
                     ],
                     [
                         'href' => 'admissions.php',
-                        'roles' => ['admin'],
+                        'roles' => ['admin', 'qualitycontroller'],
                         'class' => 'card-admissions',
                         'icon' => 'bi-check-circle-fill',
                         'title' => 'Admissions',

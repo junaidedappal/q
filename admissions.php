@@ -4,10 +4,12 @@ ob_start();
 include 'includes/header.php';
 require 'includes/db.php';
 
-if (!isset($_SESSION["loggedin"]) || $_SESSION['role'] !== 'admin') {
+if (!isset($_SESSION["loggedin"]) || !in_array($_SESSION['role'] ?? '', ['admin', 'qualitycontroller'], true)) {
     header("location: dashboard.php");
     exit;
 }
+// Quality controllers can view and export only (no admit, edit or delete).
+$canEdit = $_SESSION['role'] === 'admin';
 ob_end_flush();
 ?>
 
@@ -71,9 +73,19 @@ ob_end_flush();
         data-bs-target="#adminFilterModal">
         <i class="bi bi-filter-right me-1"></i> Advanced Filters
     </button>
-    <button id="btnResetGlobal" class="btn btn-light border btn-sm rounded-pill px-3">
-        <i class="bi bi-arrow-counterclockwise"></i> Reset View
-    </button>
+    <div class="d-flex flex-wrap gap-2">
+        <button id="btnExportExcel" class="btn btn-success btn-sm rounded-pill px-3 fw-bold shadow-sm"
+            title="Download the rows matching the current filters as Excel">
+            <i class="bi bi-file-earmark-excel-fill me-1"></i> Excel
+        </button>
+        <button id="btnExportPdf" class="btn btn-danger btn-sm rounded-pill px-3 fw-bold shadow-sm"
+            title="Download the rows matching the current filters as PDF">
+            <i class="bi bi-file-earmark-pdf-fill me-1"></i> PDF
+        </button>
+        <button id="btnResetGlobal" class="btn btn-light border btn-sm rounded-pill px-3">
+            <i class="bi bi-arrow-counterclockwise"></i> Reset View
+        </button>
+    </div>
 </div>
 
 <div class="card shadow border-0">
@@ -431,7 +443,8 @@ $(document).ready(function() {
             },
             {
                 "data": "actions",
-                "className": "text-end"
+                "className": "text-end",
+                "visible": <?= $canEdit ? 'true' : 'false' ?>
             }
         ],
         "pageLength": 25,
@@ -471,6 +484,224 @@ $(document).ready(function() {
         }).nodes().each(function(cell, i) {
             cell.innerHTML = start + i + 1;
         });
+    });
+
+    // ==========================================
+    // EXPORT (Excel / PDF)
+    // Exports every row matching the current filters + search (all pages, current sort order),
+    // as plain text columns instead of the table's icons/badges.
+    // ==========================================
+    var EXPORT_TITLE = <?php echo json_encode(APP_NAME, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?> + ' - Admissions Report';
+    var EXPORT_HEADER = ['Sl', 'Student Name', 'Class', 'Mentor', 'Supervisor', 'Status', 'Fee Status',
+        'Start Date', 'End Date', 'Paid Hrs', 'Completed Hrs', 'Total Hrs', 'Exam', 'Material', 'WA Group',
+        'MS Teams'
+    ];
+    var EXPORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+    function exportHtmlToText(html) {
+        // DOMParser never runs scripts, unlike jQuery's .html()
+        return new DOMParser().parseFromString(String(html == null ? '' : html), 'text/html').body.textContent
+            .trim();
+    }
+
+    function exportDate(s) {
+        var p = String(s || '').split('-');
+        if (p.length !== 3) return '-';
+        return p[2].substring(0, 2) + ' ' + (EXPORT_MONTHS[parseInt(p[1], 10) - 1] || p[1]) + ' ' + p[0];
+    }
+
+    function exportNum(v) {
+        return parseFloat(v) || 0;
+    }
+
+    function exportCheck(v) {
+        return String(v) === '1' ? 'Created' : 'Pending';
+    }
+
+    function exportStamp() {
+        var d = new Date();
+        return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate())
+            .padStart(2, '0');
+    }
+
+    function buildExportBody() {
+        return table.rows({
+            search: 'applied',
+            order: 'applied'
+        }).data().toArray().map(function(r, i) {
+            if (r.source === 'enquiry') {
+                return [i + 1, r.name || '', r.class || '', '-', '-', 'New (Awaiting Admission)', '-',
+                    '-', '-', '-', '-', '-', '-', '-', '-', '-'
+                ];
+            }
+            var status = String(r.status || '');
+            return [
+                i + 1,
+                r.name || '',
+                r.class || '',
+                r.mentor_name || 'Not Assigned',
+                r.supervisor_name || '-',
+                status.charAt(0).toUpperCase() + status.slice(1),
+                exportHtmlToText(r.fee_display),
+                exportDate(r.start_date),
+                exportDate(r.end_date),
+                exportNum(r.paid_hours),
+                exportNum(r.completed_hours),
+                exportNum(r.total_hours),
+                parseInt(r.exam_count, 10) > 0 ? 'Completed' : 'Pending',
+                exportCheck(r.checklist_material),
+                exportCheck(r.checklist_group),
+                exportCheck(r.checklist_teams)
+            ];
+        });
+    }
+
+    function exportMessage() {
+        var filters = [
+            ['#f_mentor', 'Mentor'],
+            ['#f_supervisor', 'Supervisor'],
+            ['#f_class', 'Class'],
+            ['#f_status', 'Status'],
+            ['#f_fee', 'Fee'],
+            ['#f_exam', 'Exam'],
+            ['#f_progress', 'Hours'],
+            ['#f_mat', 'Material'],
+            ['#f_grp', 'WA Group'],
+            ['#f_team', 'MS Teams']
+        ];
+        var parts = [];
+        filters.forEach(function(f) {
+            var $sel = $(f[0]);
+            if ($sel.val()) parts.push(f[1] + ': ' + $sel.find('option:selected').text());
+        });
+        if (table.search()) parts.push('Search: "' + table.search() + '"');
+        var count = table.rows({
+            search: 'applied'
+        }).count();
+        return 'Filters: ' + (parts.length ? parts.join(', ') : 'None (all records)') +
+            '   |   Records: ' + count + '   |   Generated: ' + new Date().toLocaleString('en-IN');
+    }
+
+    new $.fn.dataTable.Buttons(table, {
+        buttons: [{
+                extend: 'excelHtml5',
+                name: 'excel',
+                title: EXPORT_TITLE,
+                filename: function() {
+                    return 'Admissions_' + exportStamp();
+                },
+                sheetName: 'Admissions',
+                messageTop: exportMessage,
+                autoFilter: true,
+                customizeData: function(data) {
+                    data.header = EXPORT_HEADER.slice();
+                    data.body = buildExportBody();
+                    data.footer = null;
+                }
+            },
+            {
+                extend: 'pdfHtml5',
+                name: 'pdf',
+                title: EXPORT_TITLE,
+                filename: function() {
+                    return 'Admissions_' + exportStamp();
+                },
+                orientation: 'landscape',
+                pageSize: 'A4',
+                messageTop: exportMessage,
+                customize: function(doc) {
+                    // Rebuild the table from the clean export rows (the PDF button has no customizeData)
+                    var rows = [EXPORT_HEADER.map(function(h) {
+                        return {
+                            text: h,
+                            style: 'tableHeader'
+                        };
+                    })];
+                    buildExportBody().forEach(function(r, i) {
+                        rows.push(r.map(function(v, j) {
+                            return {
+                                text: String(v),
+                                style: i % 2 ? 'tableBodyEven' : 'tableBodyOdd',
+                                alignment: (j === 0 || j >= 5) ? 'center' : 'left'
+                            };
+                        }));
+                    });
+
+                    var tableNode = doc.content.find(function(c) {
+                        return c.table;
+                    });
+                    tableNode.table.body = rows;
+                    tableNode.table.widths = EXPORT_HEADER.map(function(h, j) {
+                        return j === 1 ? '*' : 'auto';
+                    });
+                    tableNode.layout = {
+                        hLineWidth: function(i) {
+                            return i === 0 ? 0 : 0.5;
+                        },
+                        vLineWidth: function() {
+                            return 0;
+                        },
+                        hLineColor: function() {
+                            return '#e2e8f0';
+                        },
+                        paddingLeft: function() {
+                            return 3;
+                        },
+                        paddingRight: function() {
+                            return 3;
+                        },
+                        paddingTop: function() {
+                            return 3;
+                        },
+                        paddingBottom: function() {
+                            return 3;
+                        }
+                    };
+
+                    doc.pageMargins = [20, 25, 20, 30];
+                    doc.defaultStyle.fontSize = 7.5;
+                    doc.styles.title = {
+                        fontSize: 14,
+                        bold: true,
+                        color: '#064e3b',
+                        alignment: 'center',
+                        margin: [0, 0, 0, 4]
+                    };
+                    doc.styles.message = {
+                        fontSize: 8,
+                        color: '#475569',
+                        alignment: 'center'
+                    };
+                    doc.styles.tableHeader = {
+                        bold: true,
+                        fontSize: 8,
+                        color: 'white',
+                        fillColor: '#059669',
+                        alignment: 'center'
+                    };
+                    doc.styles.tableBodyOdd = {
+                        fillColor: '#f0fdf4'
+                    };
+                    doc.styles.tableBodyEven = {};
+                    doc.footer = function(page, pages) {
+                        return {
+                            text: 'Page ' + page + ' of ' + pages,
+                            alignment: 'center',
+                            fontSize: 7,
+                            color: '#94a3b8',
+                            margin: [0, 10, 0, 0]
+                        };
+                    };
+                }
+            }
+        ]
+    });
+
+    $('#btnExportExcel').on('click', function() {
+        table.button('excel:name').trigger();
+    });
+    $('#btnExportPdf').on('click', function() {
+        table.button('pdf:name').trigger();
     });
 
     function loadMentors(selectId = '#mentor_select', selectedVal = null) {

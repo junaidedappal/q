@@ -1,6 +1,7 @@
 <?php
 include 'includes/header.php';
 require 'includes/db.php';
+require_once 'includes/countries.php';
 
 // Role-based access control
 if (!isset($_SESSION['loggedin']) || !in_array($_SESSION['role'], ['admin', 'sales'])) {
@@ -248,6 +249,16 @@ body {
     font-weight: 600;
     font-size: 0.85rem;
     box-shadow: 0 4px 10px rgba(32, 201, 151, 0.3);
+}
+
+.badge-status-declined {
+    background: linear-gradient(135deg, #dc3545 0%, #b02a37 100%);
+    color: #fff;
+    padding: 0.5rem 1rem;
+    border-radius: 50px;
+    font-weight: 600;
+    font-size: 0.85rem;
+    box-shadow: 0 4px 10px rgba(220, 53, 69, 0.3);
 }
 
 .badge.bg-success {
@@ -614,8 +625,22 @@ body {
                             </select>
                         </div>
                         <div class="col-md-6">
-                            <label class="form-label">Country</label>
-                            <input type="text" class="form-control" name="country" placeholder="e.g. India, UAE">
+                            <label class="form-label" for="country_select">Country</label>
+                            <select class="form-select" name="country" id="country_select">
+                                <option value="">Select Country</option>
+                                <optgroup label="Common">
+                                    <?php foreach (quidei_common_countries() as $countryValue => $countryLabel): ?>
+                                    <option value="<?php echo htmlspecialchars($countryValue, ENT_QUOTES, 'UTF-8'); ?>">
+                                        <?php echo htmlspecialchars($countryLabel, ENT_QUOTES, 'UTF-8'); ?></option>
+                                    <?php endforeach; ?>
+                                </optgroup>
+                                <optgroup label="All Countries">
+                                    <?php foreach (quidei_other_countries() as $countryValue => $countryLabel): ?>
+                                    <option value="<?php echo htmlspecialchars($countryValue, ENT_QUOTES, 'UTF-8'); ?>">
+                                        <?php echo htmlspecialchars($countryLabel, ENT_QUOTES, 'UTF-8'); ?></option>
+                                    <?php endforeach; ?>
+                                </optgroup>
+                            </select>
                         </div>
                         <div class="col-md-6">
                             <label class="form-label">Language *</label>
@@ -796,6 +821,27 @@ $(document).ready(function() {
         table.ajax.reload();
     });
 
+    // Searchable country dropdown (inside the modal, so the search box can take focus)
+    const countrySelect = $('#country_select');
+    countrySelect.select2({
+        theme: 'bootstrap-5',
+        dropdownParent: $('#enquiryModal'),
+        placeholder: 'Select Country',
+        allowClear: true,
+        width: '100%'
+    });
+
+    // Sets the country dropdown; keeps an older typed value (e.g. "UAE") that is not in the list.
+    function setCountry(value) {
+        value = value || '';
+        if (value !== '' && countrySelect.find('option').filter(function() {
+                return this.value === value;
+            }).length === 0) {
+            countrySelect.append(new Option(value, value));
+        }
+        countrySelect.val(value).trigger('change');
+    }
+
     // Helper function to add subject pills
     function addSubject(subjectId, subjectText) {
         if ($('#hidden-subjects-inputs input[value="' + subjectId + '"]').length > 0) return;
@@ -861,6 +907,7 @@ $(document).ready(function() {
         $('#enquiryModalLabel').html('<i class="bi bi-person-plus-fill me-2"></i>Add New Enquiry');
         $('#action').val('add');
         $('#enquiry_id').val('0');
+        setCountry('');
         $('#selected-subjects-container, #hidden-subjects-inputs, #customer-status-message').empty();
         $('#enquiryModal').modal('show');
     });
@@ -873,6 +920,9 @@ $(document).ready(function() {
         }, function(response) {
             var d = response.details;
             var subjects = response.subjects_text.join(', ') || 'None';
+            var declineHtml = d.status === 'rejected' ?
+                `<div class="col-12"><div class="info-label">Decline Reason</div><p class="text-danger mb-0" style="white-space: pre-line;">${$('<div>').text(d.decline_remarks || 'No remarks').html()}</p></div>` :
+                '';
             var body = `
                 <div class="p-2">
                     <h4 class="mb-4" style="color: #667eea; font-weight: 700;"><i class="bi bi-person-circle me-2"></i>${d.student_name}</h4>
@@ -887,6 +937,7 @@ $(document).ready(function() {
                         <div class="col-12"><div class="info-label">Requested Subjects</div><div class="info-value">${subjects}</div></div>
                         <div class="col-12"><div class="info-label">Previous Performance</div><p class="text-muted fst-italic">${d.previous_performance || 'None provided'}</p></div>
                         <div class="col-12"><div class="info-label">Remarks</div><p class="text-muted fst-italic">${d.remarks || 'No remarks'}</p></div>
+                        ${declineHtml}
                     </div>
                 </div>`;
             $('#viewModalBody').html(body);
@@ -912,7 +963,7 @@ $(document).ready(function() {
             $('select[name="class"]').val(d.class);
             $('select[name="syllabus"]').val(d.syllabus);
             $('select[name="language"]').val(d.language);
-            $('input[name="country"]').val(d.country);
+            setCountry(d.country);
             $('input[name="phone"]').val(d.phone);
             $('input[name="parent_phone"]').val(d.parent_phone);
             $('textarea[name="previous_performance"]').val(d.previous_performance);

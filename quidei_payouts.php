@@ -85,7 +85,7 @@ while ($row = $result->fetch_assoc()) {
 if (isset($_GET['export']) && $_GET['export'] == 'csv') {
     if (ob_get_length()) ob_end_clean();
 
-    $fileName = "Quidei_Summary_{$monthName}_{$selectedYear}.csv";
+    $fileName = app_file_name() . "_Summary_{$monthName}_{$selectedYear}.csv";
     header('Content-Type: text/csv; charset=utf-8');
     header('Content-Disposition: attachment; filename=' . $fileName);
     
@@ -210,7 +210,7 @@ body {
         <div class="row gy-3 align-items-center">
             <div class="col-12 col-md-6 text-center text-md-start">
                 <h3 class="fw-bold mb-1 fs-4 fs-md-3">
-                    <i class="bi bi-shield-check me-2"></i>QUIDEI PAYOUTS
+                    <i class="bi bi-shield-check me-2"></i><?php echo htmlspecialchars(APP_NAME, ENT_QUOTES, 'UTF-8'); ?> PAYOUTS
                 </h3>
                 <p class="mb-0 opacity-75 small">Consolidated Mentor & Teacher Distribution</p>
             </div>

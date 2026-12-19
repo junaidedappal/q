@@ -9,6 +9,7 @@ session_set_cookie_params([
     'samesite' => 'Lax'
 ]);
 session_start();
+require_once __DIR__ . '/includes/app_config.php';
 
 // If user is already logged in, redirect away from this page
 if (isset($_SESSION['loggedin']) && $_SESSION['loggedin'] === true) {
@@ -248,7 +249,7 @@ if (isset($_GET['error']) && $_GET['error'] == '1') {
 
         <p style="text-align: center; margin-top: 2rem; color: var(--slate-500); font-size: 0.85rem;">
             &copy; <?php echo date('Y'); ?>
-            QUIDEI LEARNS
+            <?php echo htmlspecialchars(APP_NAME, ENT_QUOTES, 'UTF-8'); ?> LEARNS
             . All rights reserved.
         </p>
     </div>

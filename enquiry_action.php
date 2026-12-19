@@ -25,7 +25,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         $status_map = [
             'new' => ['text' => 'New', 'class' => 'badge-status-new'],
             'admission_confirmed' => ['text' => 'Admission Confirmed', 'class' => 'badge-status-confirmed'],
-            'admission_finalized' => ['text' => 'Admission Finalized', 'class' => 'badge-status-finalized']
+            'admission_finalized' => ['text' => 'Admission Finalized', 'class' => 'badge-status-finalized'],
+            'rejected' => ['text' => 'Declined', 'class' => 'badge-status-declined']
         ];
         $status_info = $status_map[$details['status']] ?? ['text' => 'Admission Pending', 'class' => 'badge-status-pending'];
         $details['status_badge'] = "<span class='badge {$status_info['class']}'>{$status_info['text']}</span>";
@@ -64,7 +65,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
             $status_map = [
                 'new' => ['text' => 'New', 'class' => 'badge-status-new'],
                 'admission_confirmed' => ['text' => 'Admission Confirmed', 'class' => 'badge-status-confirmed'],
-                'admission_finalized' => ['text' => 'Admission Finalized', 'class' => 'badge-status-finalized']
+                'admission_finalized' => ['text' => 'Admission Finalized', 'class' => 'badge-status-finalized'],
+                'rejected' => ['text' => 'Declined', 'class' => 'badge-status-declined']
             ];
             $status_info = $status_map[$row['status']] ?? ['text' => 'Admission Pending', 'class' => 'badge-status-pending'];
             $row['status_badge'] = "<span class='badge {$status_info['class']}'>{$status_info['text']}</span>";

@@ -1,5 +1,6 @@
 <?php
 session_start();
+require_once __DIR__ . '/includes/app_config.php';
 
 if (!isset($_SESSION['loggedin']) || ($_SESSION['role'] ?? '') !== 'admin') {
     http_response_code(403);
@@ -260,7 +261,7 @@ if (rewind($output) === false) {
 }
 
 header('Content-Type: text/csv; charset=utf-8');
-header('Content-Disposition: attachment; filename="Quidei_Master_Report_' . $year . '.csv"');
+header('Content-Disposition: attachment; filename="' . app_file_name() . '_Master_Report_' . $year . '.csv"');
 header('Cache-Control: no-store, no-cache, must-revalidate');
 
 if (fpassthru($output) === false) {
